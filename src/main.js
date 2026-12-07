@@ -766,6 +766,7 @@ $('btn-death-quit').addEventListener('click', () => {
 
 const isTouch = ('ontouchstart' in window) || (navigator.maxTouchPoints > 0) || window.matchMedia('(pointer: coarse)').matches;
 let touchMode = isTouch;
+window.addEventListener('touchstart', () => { if (!touchMode) { touchMode = true; const el=document.getElementById('touch-controls'); if(el&&state==='playing') el.classList.add('active'); } }, { passive: true });
 
 function setTouchControlsVisible(on) {
   const el = document.getElementById('touch-controls');
