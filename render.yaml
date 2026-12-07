@@ -1,0 +1,11 @@
+services:
+  - type: web
+    name: voxelcraft
+    env: node
+    plan: free
+    buildCommand: npm install
+    startCommand: npm start
+    autoDeploy: true
+    envVars:
+      - key: HOST
+        value: 0.0.0.0
