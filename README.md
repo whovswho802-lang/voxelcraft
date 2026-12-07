@@ -115,3 +115,20 @@ voxelcraft/
 - Render distance 3–8 chunks is selectable in Settings. Lower it on slower GPUs.
 - All textures, block icons, HUD sprites and sounds are generated at runtime —
   there are no image or audio files besides the two fonts.
+
+## PWA / Android (Play Store) packaging
+
+This build includes PWA support (`manifest.webmanifest`, icons, `sw.js`) so it can be installed or wrapped for Android.
+
+### Publish path (recommended)
+1. Confirm the hosted URL works: https://whovswho802-lang.github.io/voxelcraft/
+2. Use **PWABuilder** (https://www.pwabuilder.com/) and enter the hosted URL.
+3. Generate an **Android** package (AAB) and follow PWABuilder's signing / asset links instructions.
+4. Create a Google Play Developer account (one-time fee + identity verification).
+5. In Play Console, create an app and upload the signed AAB.
+6. Complete store listing (screenshots, feature graphic, description), content rating, privacy policy URL, and testing requirements.
+
+### Notes
+- Play Store publishing requires your own Google Play Developer account and cannot be done from this repo alone.
+- If you wrap the site as a Trusted Web Activity, keep the hosted URL live and configure Digital Asset Links.
+- For a fully offline packaged app, use Capacitor and bundle the `./` static files.
