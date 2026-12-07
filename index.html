@@ -1,0 +1,226 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="theme-color" content="#1b2733" />
+  <title>Voxelcraft — a tiny Minecraft in your browser</title>
+  <link rel="stylesheet" href="./styles.css" />
+  <script type="importmap">
+    { "imports": { "three": "./vendor/three.module.js" } }
+  </script>
+</head>
+<body>
+  <canvas id="game" aria-label="Voxel world"></canvas>
+
+  <!-- ===================== LOADING ===================== -->
+  <section id="loading-screen" class="screen hidden">
+    <div class="loading-inner">
+      <h1 class="logo small">VOXEL<span>CRAFT</span></h1>
+      <div class="loading-bar"><div id="loading-fill"></div></div>
+      <p id="loading-status">Generating world…</p>
+      <p id="loading-tip" class="loading-tip"></p>
+    </div>
+  </section>
+
+  <!-- ===================== START ===================== -->
+  <section id="start-screen" class="screen">
+    <div class="start-sky" aria-hidden="true">
+      <div class="pixel-sun"></div>
+      <div class="cloud c1"></div>
+      <div class="cloud c2"></div>
+      <div class="cloud c3"></div>
+      <div class="mountain m1"></div>
+      <div class="mountain m2"></div>
+      <div class="mountain m3"></div>
+      <div class="ground"></div>
+      <div class="float-cube fc1"><i></i><i></i><i></i></div>
+      <div class="float-cube fc2"><i></i><i></i><i></i></div>
+      <div class="float-cube fc3"><i></i><i></i><i></i></div>
+    </div>
+
+    <div class="start-content">
+      <header class="brand">
+        <div class="brand-badge">SURVIVAL &amp; CREATIVE</div>
+        <h1 class="logo">VOXEL<span>CRAFT</span></h1>
+        <p class="tagline">Build. Explore. Survive. A tiny voxel world running in your browser.</p>
+      </header>
+
+      <div class="start-columns">
+        <section class="panel start-panel">
+          <h2>New World</h2>
+          <label class="field">
+            <span>WORLD SEED</span>
+            <input id="seed-input" maxlength="24" placeholder="leave blank for random" autocomplete="off" spellcheck="false" />
+          </label>
+
+          <div class="mode-picker" role="group" aria-label="Game mode">
+            <button class="mode-btn active" data-mode="survival">
+              <span class="mode-icon heart">♥</span>
+              <span class="mode-text"><b>Survival</b><small>Mine, build, eat, stay alive</small></span>
+            </button>
+            <button class="mode-btn" data-mode="creative">
+              <span class="mode-icon">∞</span>
+              <span class="mode-text"><b>Creative</b><small>Fly, build, unlimited blocks</small></span>
+            </button>
+          </div>
+
+          <button id="btn-create" class="mc-btn primary">Create New World</button>
+          <button id="btn-continue" class="mc-btn hidden">Continue Saved World</button>
+          <div id="save-info" class="save-info hidden"></div>
+
+          <button id="btn-start-settings" class="link-btn">⚙ Settings</button>
+        </section>
+
+        <section class="panel controls-panel">
+          <h2>How to Play</h2>
+          <div class="key-list">
+            <div><kbd>W A S D</kbd><span>Move</span></div>
+            <div><kbd>Mouse</kbd><span>Look around</span></div>
+            <div><kbd>Space</kbd><span>Jump / swim up</span></div>
+            <div><kbd>Shift</kbd><span>Sprint</span></div>
+            <div><kbd>Left Click</kbd><span>Mine block</span></div>
+            <div><kbd>Right Click</kbd><span>Place block / eat</span></div>
+            <div><kbd>1 – 9 / Wheel</kbd><span>Select hotbar slot</span></div>
+            <div><kbd>E</kbd><span>Open inventory</span></div>
+            <div><kbd>F</kbd><span>Toggle flight (creative)</span></div>
+            <div><kbd>ESC</kbd><span>Pause menu</span></div>
+          </div>
+          <p class="small-note">Double-tap Space in Creative mode to fly. The world saves automatically to this browser.</p>
+        </section>
+      </div>
+
+      <footer class="start-footer">THREE.JS · WEBGL · PROCEDURAL TERRAIN · LOCAL SAVES</footer>
+    </div>
+  </section>
+
+  <!-- ===================== HUD ===================== -->
+  <div id="hud" class="hidden">
+    <div id="vignette"></div>
+    <div id="damage-overlay"></div>
+    <div id="water-overlay"></div>
+
+    <div id="crosshair" aria-hidden="true"><span class="ch-h"></span><span class="ch-v"></span></div>
+
+    <div id="debug" class="hidden"></div>
+
+    <div id="top-hud">
+      <div id="mode-chip" class="chip">SURVIVAL</div>
+      <div id="clock-chip" class="chip"><span id="clock-icon">☀</span><span id="clock-text">07:12</span></div>
+    </div>
+
+    <div id="look-hint">Click to play</div>
+
+    <div id="vitals">
+      <div class="vitals-left">
+        <div id="health" class="status-icons"></div>
+        <div id="air" class="status-icons hidden"></div>
+      </div>
+      <div class="vitals-right">
+        <div id="apple-counter" class="hidden"><img id="apple-icon" alt="apples" /><span id="apple-count">0</span></div>
+        <div id="hunger" class="status-icons"></div>
+      </div>
+    </div>
+
+    <div id="hotbar-wrap">
+      <div id="hotbar" role="listbox" aria-label="Hotbar"></div>
+    </div>
+
+    <div id="toast" class="hidden"></div>
+    <div id="hud-help">E &nbsp;Inventory&nbsp;&nbsp;·&nbsp;&nbsp;F3 &nbsp;Debug</div>
+  </div>
+
+  <!-- ===================== PAUSE ===================== -->
+  <section id="pause-screen" class="screen modal-screen hidden">
+    <div class="panel pause-panel">
+      <div class="panel-head"><h2>Game Paused</h2><span id="pause-sub" class="panel-sub"></span></div>
+      <button id="btn-resume" class="mc-btn primary">Back to Game</button>
+      <button id="btn-save" class="mc-btn">Save World</button>
+      <button id="btn-pause-settings" class="mc-btn">Settings</button>
+      <button id="btn-quit" class="mc-btn">Save &amp; Quit to Title</button>
+      <button id="btn-reset" class="mc-btn danger">Reset World</button>
+      <p class="small-note center">The world auto-saves every 25 seconds and when you pause.</p>
+    </div>
+  </section>
+
+  <!-- ===================== INVENTORY ===================== -->
+  <section id="inventory-screen" class="screen modal-screen hidden">
+    <div class="panel inventory-panel">
+      <div class="panel-head">
+        <h2>Inventory</h2>
+        <button id="btn-inv-close" class="icon-btn" aria-label="Close inventory">×</button>
+      </div>
+
+      <div id="inventory-grid" class="inv-grid"></div>
+      <div class="inv-hotbar-label">HOTBAR</div>
+      <div id="inventory-hotbar" class="inv-grid"></div>
+
+      <div id="creative-section" class="creative-section hidden">
+        <h3>Creative Blocks</h3>
+        <div id="creative-grid" class="creative-grid"></div>
+      </div>
+
+      <div class="inv-footer">
+        <span>Click to pick up · Right-click to split · Shift-click to move</span>
+        <button id="btn-inv-done" class="mc-btn primary">Done</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- ===================== SETTINGS ===================== -->
+  <section id="settings-screen" class="screen modal-screen hidden">
+    <div class="panel settings-panel">
+      <div class="panel-head">
+        <h2>Settings</h2>
+        <button id="btn-settings-close" class="icon-btn" aria-label="Close settings">×</button>
+      </div>
+
+      <div class="setting-row">
+        <label for="rd-slider">Render Distance <output id="rd-val">5</output></label>
+        <input id="rd-slider" type="range" min="3" max="8" step="1" />
+        <small>Higher values look better but cost performance.</small>
+      </div>
+
+      <div class="setting-row">
+        <label for="sens-slider">Mouse Sensitivity <output id="sens-val">1.0×</output></label>
+        <input id="sens-slider" type="range" min="0.3" max="2.2" step="0.1" />
+      </div>
+
+      <div class="setting-row">
+        <label for="vol-slider">Volume <output id="vol-val">55%</output></label>
+        <input id="vol-slider" type="range" min="0" max="1" step="0.05" />
+      </div>
+
+      <div class="setting-row">
+        <label for="fov-slider">Field of View <output id="fov-val">72°</output></label>
+        <input id="fov-slider" type="range" min="60" max="95" step="1" />
+      </div>
+
+      <div class="setting-row checkbox-row">
+        <label class="checkbox-label"><input id="debug-check" type="checkbox" /> Show performance stats</label>
+      </div>
+
+      <button id="btn-settings-done" class="mc-btn primary">Done</button>
+    </div>
+  </section>
+
+  <!-- ===================== DEATH ===================== -->
+  <section id="death-screen" class="screen modal-screen hidden">
+    <div class="panel death-panel">
+      <h2 class="death-title">You Died!</h2>
+      <p id="death-cause" class="death-cause">Better luck next time.</p>
+      <button id="btn-respawn" class="mc-btn primary">Respawn</button>
+      <button id="btn-death-quit" class="mc-btn">Quit to Title</button>
+    </div>
+  </section>
+
+  <!-- ===================== CURSOR STACK ===================== -->
+  <div id="item-tooltip" class="hidden"></div>
+  <div id="cursor-stack" class="hidden">
+    <img id="cursor-stack-icon" alt="" />
+    <span id="cursor-stack-count"></span>
+  </div>
+
+  <script type="module" src="./src/main.js"></script>
+</body>
+</html>

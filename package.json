@@ -1,0 +1,10 @@
+{
+  "name": "voxelcraft",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "A fully playable Minecraft-inspired voxel sandbox built with Three.js.",
+  "scripts": {
+    "start": "node server.mjs"
+  }
+}

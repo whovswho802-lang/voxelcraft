@@ -1,0 +1,975 @@
+// -----------------------------------------------------------------------------
+// Voxelcraft — game bootstrap, state machine and main loop.
+// -----------------------------------------------------------------------------
+
+import * as THREE from 'three';
+import { DAY_LENGTH, APPLE_ID } from './config.js';
+import { createWorldMaterials } from './materials.js';
+import { World } from './world.js';
+import { Player } from './player.js';
+import { Inventory } from './inventory.js';
+import { B } from './blocks.js';
+import { Interaction } from './interaction.js';
+import { EntityManager } from './entities.js';
+import { SkySystem } from './sky.js';
+import { AudioManager } from './audio.js';
+import { Particles } from './particles.js';
+import { UI } from './ui.js';
+import {
+  loadSettings, saveSettings, loadSave, writeSave, clearSave, DEFAULT_SETTINGS,
+} from './save.js';
+import { clamp } from './utils.js';
+
+const $ = (id) => document.getElementById(id);
+
+// ---- Global singletons ------------------------------------------------------
+
+const canvas = $('game');
+let renderer;
+try {
+  renderer = new THREE.WebGLRenderer({
+    canvas,
+    antialias: false,
+    powerPreference: 'high-performance',
+    stencil: false,
+  });
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+  renderer.setSize(window.innerWidth, window.innerHeight);
+  renderer.outputColorSpace = THREE.SRGBColorSpace;
+} catch (err) {
+  console.error('WebGL unavailable', err);
+  const status = $('loading-status');
+  if (status) status.textContent = 'WebGL is not available in this browser.';
+  const tagline = document.querySelector('.tagline');
+  if (tagline) {
+    tagline.textContent = 'WebGL is unavailable — try a different browser or enable hardware acceleration.';
+    tagline.style.color = '#7a1f1f';
+  }
+  for (const id of ['btn-create', 'btn-continue']) {
+    const button = $(id);
+    if (button) button.disabled = true;
+  }
+}
+
+const materials = createWorldMaterials();
+const atlas = materials.atlas;
+
+const audio = new AudioManager();
+const settings = loadSettings();
+
+const inventory = new Inventory();
+inventory.mode = 'survival';
+
+const ui = new UI({
+  atlas,
+  inventory,
+  onSlotClick: (index, button, shift, inHotbar) => {
+    const inv = ui.inventory;
+    if (!inv) return;
+    inv.clickSlot(index, button, shift, inHotbar);
+    audio.click();
+  },
+  onCreativePick: (id) => {
+    const inv = ui.inventory;
+    if (!inv || inv.mode !== 'creative') return;
+    inv.cursor = { id, count: id === APPLE_ID ? 16 : 64 };
+    inv.touch();
+    audio.click();
+  },
+  onSelectSlot: () => {
+    audio.click();
+  },
+});
+ui.syncSettings(settings);
+ui.setMode('survival');
+ui.setDebugVisible(settings.showDebug);
+audio.setVolume(settings.volume);
+
+// ---- Game state -------------------------------------------------------------
+
+const input = {
+  wish: new THREE.Vector3(),
+  jump: false,
+  sprint: false,
+  flyUp: false,
+  flyDown: false,
+  left: false,
+  right: false,
+};
+
+const keys = new Set();
+
+let state = 'start'; // start | loading | playing | paused | inventory | settings | dead
+let settingsReturn = 'start';
+let world = null;
+let player = null;
+let interaction = null;
+let entities = null;
+let sky = null;
+let particles = null;
+let scene = null;
+let camera = null;
+let timeOfDay = 0.3;
+let pointerLocked = false;
+let pendingSave = loadSave();
+let currentMode = 'survival';
+let currentSeed = 0;
+let lastSpaceTap = 0;
+let footstepTimer = 0;
+let autoSaveTimer = 0;
+let waterHintShown = false;
+let deathCause = '';
+
+// A reusable camera and scene for the title screen (empty but valid).
+scene = new THREE.Scene();
+scene.background = new THREE.Color(0x9fd2ff);
+camera = new THREE.PerspectiveCamera(settings.fov || 72, window.innerWidth / window.innerHeight, 0.05, 1200);
+camera.rotation.order = 'YXZ';
+
+// ---- Start screen -----------------------------------------------------------
+
+function seedFromInput(raw) {
+  const t = String(raw || '').trim();
+  if (!t) return (Math.random() * 2147483647) | 0;
+  if (/^-?\d+$/.test(t)) {
+    const n = parseInt(t, 10);
+    return Number.isFinite(n) ? n | 0 : 1;
+  }
+  let h = 2166136261 >>> 0;
+  for (let i = 0; i < t.length; i++) {
+    h ^= t.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return h | 0;
+}
+
+function chooseMode(mode) {
+  currentMode = mode === 'creative' ? 'creative' : 'survival';
+  document.querySelectorAll('.mode-btn').forEach((b) => {
+    b.classList.toggle('active', b.dataset.mode === currentMode);
+  });
+}
+
+document.querySelectorAll('.mode-btn').forEach((btn) => {
+  btn.addEventListener('click', () => {
+    chooseMode(btn.dataset.mode);
+    audio.ensure();
+    audio.click();
+  });
+});
+
+function refreshContinueButton() {
+  const cont = $('btn-continue');
+  if (!pendingSave) {
+    cont.classList.add('hidden');
+    ui.showSaveInfo(null);
+    return;
+  }
+  cont.classList.remove('hidden');
+  ui.showSaveInfo(pendingSave);
+  const date = pendingSave.savedAt ? new Date(pendingSave.savedAt) : null;
+  if (date) {
+    const mins = Math.floor((Date.now() - date.getTime()) / 60000);
+    let when = 'just now';
+    if (mins >= 1440) when = `${Math.floor(mins / 1440)}d ago`;
+    else if (mins >= 60) when = `${Math.floor(mins / 60)}h ago`;
+    else if (mins >= 1) when = `${mins}m ago`;
+    cont.textContent = `Continue World · ${pendingSave.mode === 'creative' ? 'Creative' : 'Survival'} · ${when}`;
+  } else {
+    cont.textContent = 'Continue Saved World';
+  }
+}
+
+refreshContinueButton();
+
+$('btn-create').addEventListener('click', () => {
+  audio.ensure();
+  audio.click();
+  if (pendingSave && !window.confirm('Start a new world? Your saved world will be replaced.')) return;
+  const seed = seedFromInput($('seed-input').value);
+  startWorld({ seed, mode: currentMode });
+});
+
+$('btn-continue').addEventListener('click', () => {
+  audio.ensure();
+  audio.click();
+  if (pendingSave) {
+    startWorld({ seed: pendingSave.seed, mode: pendingSave.mode || 'survival', save: pendingSave });
+  }
+});
+
+$('btn-start-settings').addEventListener('click', () => {
+  settingsReturn = 'start';
+  state = 'settings';
+  ui.showSettings(true);
+  audio.click();
+});
+
+$('btn-settings-close').addEventListener('click', closeSettings);
+$('btn-settings-done').addEventListener('click', closeSettings);
+
+function closeSettings() {
+  ui.showSettings(false);
+  audio.click();
+  if (settingsReturn === 'pause') {
+    state = 'paused';
+    ui.showPause(true);
+  } else {
+    state = 'start';
+  }
+}
+
+// ---- Settings ---------------------------------------------------------------
+
+ui.bindSettings(settings, (key, value) => {
+  if (key === 'renderDistance') {
+    if (world) world.setRenderDistance(value);
+    if (sky) sky.setRenderDistance(value);
+  } else if (key === 'volume') {
+    audio.setVolume(value);
+  } else if (key === 'fov') {
+    if (camera) {
+      camera.fov = value;
+      camera.updateProjectionMatrix();
+    }
+  } else if (key === 'showDebug') {
+    ui.setDebugVisible(value);
+  }
+  saveSettings(settings);
+});
+
+// ---- World lifecycle --------------------------------------------------------
+
+function disposeGame() {
+  if (interaction) {
+    interaction.setEnabled(false);
+    scene.remove(interaction.selection);
+    scene.remove(interaction.crack);
+    interaction.selection.geometry.dispose();
+    interaction.crack.geometry.dispose();
+  }
+  if (entities) entities.dispose();
+  if (particles) particles.dispose();
+  if (world) world.dispose();
+  if (sky) sky.dispose();
+  scene = null;
+  world = null;
+  player = null;
+  interaction = null;
+  entities = null;
+  sky = null;
+  particles = null;
+  input.left = false;
+  input.right = false;
+}
+
+async function startWorld(opts) {
+  if (state === 'loading') return;
+  if (!renderer) return;
+  state = 'loading';
+  disposeGame();
+  ui.showStart(false);
+  ui.hideDeath();
+  ui.showPause(false);
+  ui.showInventory(false);
+  ui.showSettings(false);
+  ui.showHUD(false);
+  ui.showLoading(true);
+  ui._tipSet = false;
+  ui.setLoading(0, 'Preparing world…');
+
+  const save = opts.save || null;
+  currentMode = opts.mode === 'creative' ? 'creative' : 'survival';
+  currentSeed = (opts.seed | 0) || 1;
+
+  scene = new THREE.Scene();
+  scene.background = new THREE.Color(0x9fd2ff);
+  camera = new THREE.PerspectiveCamera(settings.fov || 72, window.innerWidth / window.innerHeight, 0.05, 1200);
+  camera.rotation.order = 'YXZ';
+
+  // Fresh per-world inventory (loaded from save afterwards).
+  const inv = new Inventory();
+  inv.mode = currentMode;
+  if (save && save.inventory) {
+    inv.load(save.inventory);
+  } else if (currentMode === 'survival') {
+    // A small starter kit so a fresh survival world is immediately playable.
+    inv.addItem(B.PLANKS, 24);
+    inv.addItem(B.COBBLE, 16);
+    inv.addItem(B.GLASS, 8);
+    inv.addItem(APPLE_ID, 3);
+  }
+  ui.inventory = inv;
+  ui.inventory.mode = currentMode;
+
+  world = new World(scene, materials, currentSeed, settings);
+  world.ingestEdits(save ? save.edits : null);
+
+  // Seed spawn point before generating so we only load chunks near it.
+  let spawn;
+  if (save && save.player && typeof save.player.x === 'number') {
+    spawn = { x: save.player.x, y: save.player.y, z: save.player.z, h: Math.floor(save.player.y) };
+  } else {
+    spawn = world.generator.findSpawn(8, 8);
+  }
+
+  player = new Player(spawn, currentMode);
+  if (save && save.player) player.load(save.player);
+  player.callbacks.onDamage = (amount, cause) => {
+    audio.hurt();
+    ui.setDamageFlash(Math.min(0.65, 0.22 + amount * 0.06));
+    if (cause === 'fall') ui.toast(`Ouch! Took ${amount} fall damage`, 'danger');
+  };
+  player.callbacks.onDeath = (cause) => onDeath(cause);
+  player.callbacks.onSplash = () => audio.splash();
+  player.callbacks.onLand = () => audio.jump();
+
+  sky = new SkySystem(scene, materials, settings.renderDistance);
+  particles = new Particles(scene, 110);
+  entities = new EntityManager(scene, world, audio);
+  interaction = new Interaction({
+    scene, world, player, inventory: inv, materials, ui, audio, particles,
+  });
+  timeOfDay = typeof save?.timeOfDay === 'number' ? save.timeOfDay : 0.3;
+
+  try {
+    const cx = Math.floor(spawn.x / 16);
+    const cz = Math.floor(spawn.z / 16);
+    const radius = Math.min(4, Math.max(2, settings.renderDistance));
+    await world.generateInitial(cx, cz, radius, (p, status) => ui.setLoading(p, status));
+    ui.setLoading(0.98, 'Spawning…');
+
+    // Snap the player onto solid ground now that we have real blocks.
+    if (!save || !save.player) {
+      const ground = world.findGround(spawn.x, spawn.z);
+      if (ground > 0) {
+        player.pos.set(spawn.x, ground + 1.05, spawn.z);
+        player.spawnPoint.copy(player.pos);
+      }
+    }
+    if (player.pos.y < 2) player.pos.y = 30;
+    player.fallStart = player.pos.y;
+
+    entities.populate(player.pos, 8);
+    sky.setUnderwater(false);
+    updateCamera(0);
+
+    ui.setLoading(1, 'Ready');
+    await new Promise((r) => setTimeout(r, 180));
+  } catch (err) {
+    console.error('World generation failed', err);
+    ui.setLoading(0.15, 'Could not generate world — see console');
+    state = 'start';
+    ui.showLoading(false);
+    ui.showStart(true);
+    return;
+  }
+
+  ui.setLoading(0, '');
+  $('loading-tip').textContent = '';
+  ui._tipSet = false;
+  ui.showLoading(false);
+  ui.showHUD(true);
+  ui.setMode(currentMode);
+  ui.setTime(timeOfDay);
+  ui.refresh(true);
+  ui.setLookHint(true, 'Click to play');
+  ui.setCrosshair(false);
+
+  state = 'playing';
+  autoSaveTimer = 0;
+  footstepTimer = 0;
+  waterHintShown = false;
+  updateHUDStatic();
+  saveGame(true);
+  if (currentMode === 'creative') ui.toast('Creative mode · F to fly · E opens the block palette', 'info');
+  requestLock();
+}
+
+// ---- Saving -----------------------------------------------------------------
+
+function buildSaveData() {
+  if (!world || !player) return null;
+  return {
+    version: 1,
+    seed: currentSeed,
+    mode: currentMode,
+    savedAt: Date.now(),
+    timeOfDay,
+    player: player.serialize(),
+    inventory: ui.inventory.serialize(),
+    edits: world.exportEdits(),
+  };
+}
+
+function saveGame(silent = false) {
+  if (!world || !player) return false;
+  const data = buildSaveData();
+  if (!data) return false;
+  const result = writeSave(data);
+  if (result.ok) {
+    pendingSave = data;
+    if (!silent) ui.toast('World saved', 'success');
+    refreshContinueButton();
+  } else {
+    ui.toast('Could not save — storage is full', 'danger');
+  }
+  return result.ok;
+}
+
+setInterval(() => {
+  if (state === 'playing' || state === 'paused' || state === 'inventory') {
+    saveGame(true);
+  }
+}, 25000);
+
+window.addEventListener('beforeunload', () => {
+  if (world && player) saveGame(true);
+});
+
+// ---- Pause / resume ---------------------------------------------------------
+
+function pauseGame() {
+  if (state !== 'playing') return;
+  state = 'paused';
+  input.left = false;
+  input.right = false;
+  keys.clear();
+  if (document.pointerLockElement) document.exitPointerLock();
+  saveGame(true);
+  const info = world.getSnapshotStats();
+  ui.setPauseSub(`Seed ${currentSeed} · ${currentMode === 'creative' ? 'Creative' : 'Survival'} · ${info.edits} blocks changed`);
+  ui.showPause(true);
+  ui.setLookHint(false);
+  ui.setCrosshair(false);
+  document.body.classList.add('paused');
+}
+
+function resumeGame() {
+  if (state !== 'paused' && state !== 'inventory') return;
+  ui.showPause(false);
+  ui.showInventory(false);
+  ui.showSettings(false);
+  ui.hideDeath();
+  state = 'playing';
+  ui.setLookHint(true, 'Click to play');
+  document.body.classList.remove('paused');
+  requestLock();
+}
+
+$('btn-resume').addEventListener('click', () => {
+  audio.ensure();
+  audio.click();
+  resumeGame();
+});
+
+$('btn-save').addEventListener('click', () => {
+  audio.click();
+  saveGame(false);
+});
+
+$('btn-pause-settings').addEventListener('click', () => {
+  settingsReturn = 'pause';
+  state = 'settings';
+  ui.showPause(false);
+  ui.showSettings(true);
+  audio.click();
+});
+
+$('btn-quit').addEventListener('click', () => {
+  audio.click();
+  saveGame(true);
+  quitToTitle();
+});
+
+$('btn-reset').addEventListener('click', () => {
+  audio.click();
+  const ok = window.confirm('Reset this world? All your builds and items will be lost.');
+  if (!ok) return;
+  clearSave();
+  pendingSave = null;
+  quitToTitle(true);
+  ui.toast('World reset', 'info');
+});
+
+function quitToTitle(fromReset = false) {
+  if (!fromReset) saveGame(true);
+  state = 'start';
+  if (document.pointerLockElement) document.exitPointerLock();
+  disposeGame();
+  scene = new THREE.Scene();
+  scene.background = new THREE.Color(0x9fd2ff);
+  camera = new THREE.PerspectiveCamera(settings.fov || 72, window.innerWidth / window.innerHeight, 0.05, 1200);
+  ui.showHUD(false);
+  ui.showPause(false);
+  ui.showInventory(false);
+  ui.showSettings(false);
+  ui.hideDeath();
+  ui.showLoading(false);
+  ui.showStart(true);
+  if (!fromReset) pendingSave = loadSave();
+  refreshContinueButton();
+  document.body.classList.remove('paused');
+}
+
+// ---- Inventory --------------------------------------------------------------
+
+function openInventory() {
+  if (state !== 'playing' && state !== 'paused') return;
+  state = 'inventory';
+  input.left = false;
+  input.right = false;
+  keys.clear();
+  ui.showPause(false);
+  ui.inventory.mode = currentMode;
+  ui.showInventory(true);
+  ui.setLookHint(false);
+  ui.setCrosshair(false);
+  if (document.pointerLockElement) document.exitPointerLock();
+  document.body.classList.add('paused');
+}
+
+function closeInventory() {
+  const inv = ui.inventory;
+  if (inv.cursor) {
+    const left = inv.addItem(inv.cursor.id, inv.cursor.count);
+    if (left > 0) ui.toast('Inventory full — some items were lost', 'danger');
+    inv.cursor = null;
+    inv.touch();
+  }
+  ui.showInventory(false);
+  ui.setItemTooltip('');
+  document.body.classList.remove('paused');
+  state = 'playing';
+  ui.setLookHint(true, 'Click to play');
+  requestLock();
+}
+
+$('btn-inv-close').addEventListener('click', closeInventory);
+$('btn-inv-done').addEventListener('click', closeInventory);
+
+// ---- Death ------------------------------------------------------------------
+
+function onDeath(cause) {
+  deathCause = cause || 'hurt';
+  state = 'dead';
+  input.left = false;
+  input.right = false;
+  keys.clear();
+  if (document.pointerLockElement) document.exitPointerLock();
+  audio.death();
+  ui.setCrosshair(false);
+  ui.setLookHint(false);
+  ui.showDeath(deathCause);
+  saveGame(true);
+}
+
+$('btn-respawn').addEventListener('click', () => {
+  audio.ensure();
+  audio.click();
+  ui.hideDeath();
+  if (!player) return;
+  const spawn = player.spawnPoint.clone();
+  // Make sure the spawn chunk exists and the player lands on the surface.
+  world.ensureChunkAt(spawn.x, spawn.z);
+  const ground = world.findGround(spawn.x, spawn.z);
+  if (ground > 0) spawn.y = ground + 1.05;
+  player.respawn(spawn);
+  state = 'playing';
+  ui.setLookHint(true, 'Click to play');
+  requestLock();
+});
+
+$('btn-death-quit').addEventListener('click', () => {
+  audio.click();
+  saveGame(true);
+  quitToTitle();
+});
+
+// ---- Pointer lock -----------------------------------------------------------
+
+function requestLock() {
+  if (state !== 'playing') return;
+  if (document.pointerLockElement === canvas) return;
+  try {
+    const p = canvas.requestPointerLock?.();
+    if (p && p.catch) p.catch(() => {});
+  } catch {
+    // Pointer lock can be refused (permissions, unsupported context). The
+    // "Click to play" hint stays visible and the user can try again.
+  }
+}
+
+canvas.addEventListener('click', () => {
+  audio.ensure();
+  if (state === 'playing' && !pointerLocked) requestLock();
+});
+
+document.addEventListener('pointerlockchange', () => {
+  pointerLocked = document.pointerLockElement === canvas;
+  if (pointerLocked) {
+    if (state === 'playing') {
+      ui.setLookHint(false);
+      ui.setCrosshair(true);
+    }
+  } else {
+    input.left = false;
+    input.right = false;
+    input.jump = false;
+    if (state === 'playing') {
+      pauseGame();
+    } else if (state !== 'loading') {
+      ui.setCrosshair(false);
+    }
+  }
+});
+
+document.addEventListener('pointerlockerror', () => {
+  if (state === 'playing') ui.setLookHint(true, 'Click to play');
+});
+
+// ---- Input ------------------------------------------------------------------
+
+const BLOCK_KEYS = new Set([
+  'KeyW', 'KeyA', 'KeyS', 'KeyD', 'Space', 'ShiftLeft', 'ShiftRight',
+  'KeyE', 'KeyF', 'KeyQ', 'F3', 'Escape',
+]);
+
+document.addEventListener('keydown', (e) => {
+  if (e.code === 'F3') e.preventDefault();
+  if (state === 'start' || state === 'loading') return;
+
+  if (e.repeat) {
+    if (BLOCK_KEYS.has(e.code)) e.preventDefault();
+    return;
+  }
+
+  if (state === 'inventory') {
+    if (e.code === 'Escape' || e.code === 'KeyE') {
+      e.preventDefault();
+      closeInventory();
+    }
+    return;
+  }
+
+  if (state === 'settings') {
+    if (e.code === 'Escape') {
+      e.preventDefault();
+      closeSettings();
+    }
+    return;
+  }
+
+  if (state === 'dead') return;
+
+  if (state === 'paused') {
+    if (e.code === 'Escape') {
+      e.preventDefault();
+      resumeGame();
+    }
+    return;
+  }
+
+  if (state !== 'playing') return;
+
+  if (e.code === 'KeyE') {
+    e.preventDefault();
+    openInventory();
+    return;
+  }
+  if (e.code === 'Escape') {
+    e.preventDefault();
+    pauseGame();
+    return;
+  }
+  if (e.code === 'F3') {
+    e.preventDefault();
+    settings.showDebug = !settings.showDebug;
+    saveSettings(settings);
+    ui.setDebugVisible(settings.showDebug);
+    return;
+  }
+  if (e.code === 'KeyF') {
+    if (currentMode === 'creative' && player) {
+      const flying = player.toggleFly();
+      ui.toast(flying ? 'Flight enabled' : 'Flight disabled', 'info');
+      audio.click();
+    }
+    return;
+  }
+  if (e.code.startsWith('Digit')) {
+    const n = parseInt(e.code.slice(5), 10);
+    if (n >= 1 && n <= 9) {
+      ui.selectSlot(n - 1);
+      return;
+    }
+  }
+  if (e.code === 'Space') {
+    if (currentMode === 'creative' && player && !document.pointerLockElement) {
+      // handled once locked; still record tap
+    }
+    const now = performance.now();
+    if (currentMode === 'creative' && player && now - lastSpaceTap < 280 && !player.flying) {
+      player.toggleFly();
+      ui.toast('Flight enabled', 'info');
+    }
+    lastSpaceTap = now;
+  }
+
+  keys.add(e.code);
+  if (BLOCK_KEYS.has(e.code) && document.pointerLockElement) e.preventDefault();
+});
+
+document.addEventListener('keyup', (e) => {
+  keys.delete(e.code);
+  if (e.code === 'Space') input.jump = false;
+});
+
+window.addEventListener('blur', () => {
+  keys.clear();
+  input.left = false;
+  input.right = false;
+});
+
+document.addEventListener('mousedown', (e) => {
+  if (state !== 'playing' || !pointerLocked) return;
+  if (e.button === 0) {
+    input.left = true;
+  } else if (e.button === 2) {
+    input.right = true;
+    interaction.onMouseDown(2);
+  }
+});
+
+document.addEventListener('mouseup', (e) => {
+  if (e.button === 0) input.left = false;
+  else if (e.button === 2) input.right = false;
+});
+
+document.addEventListener('mousemove', (e) => {
+  if (state !== 'playing' || !pointerLocked || !player) return;
+  const sens = (settings.sensitivity || 1) * 0.0022;
+  player.yaw -= e.movementX * sens;
+  player.pitch -= e.movementY * sens;
+  const lim = Math.PI / 2 - 0.015;
+  player.pitch = clamp(player.pitch, -lim, lim);
+});
+
+document.addEventListener('wheel', (e) => {
+  if (state !== 'playing' || !pointerLocked) return;
+  e.preventDefault();
+  ui.cycleSlot(e.deltaY > 0 ? 1 : -1);
+}, { passive: false });
+
+canvas.addEventListener('contextmenu', (e) => e.preventDefault());
+document.addEventListener('contextmenu', (e) => {
+  if (state === 'playing') e.preventDefault();
+});
+
+// ---- Camera / HUD helpers ---------------------------------------------------
+
+function updateCamera(dt) {
+  if (!player) return;
+  const eye = player.getEyePosition();
+  camera.position.copy(eye);
+  camera.rotation.set(player.pitch, player.yaw, player.bobRoll);
+  void dt;
+}
+
+function updateHUDStatic() {
+  if (!player) return;
+  ui.setMode(currentMode);
+  ui.setTime(timeOfDay);
+  ui.updateVitals(player);
+  ui.refresh();
+}
+
+// ---- Main loop --------------------------------------------------------------
+
+let lastFrame = performance.now();
+let fpsAccum = 0;
+let fpsFrames = 0;
+let fps = 60;
+let debugAccum = 0;
+
+function updateInput() {
+  if (!player) return;
+  input.jump = keys.has('Space');
+  input.sprint = (keys.has('ShiftLeft') || keys.has('ShiftRight')) && !player.flying;
+  input.flyUp = keys.has('Space');
+  input.flyDown = keys.has('ShiftLeft') || keys.has('ShiftRight') || keys.has('ControlLeft');
+
+  const f = (keys.has('KeyW') ? 1 : 0) - (keys.has('KeyS') ? 1 : 0);
+  const r = (keys.has('KeyD') ? 1 : 0) - (keys.has('KeyA') ? 1 : 0);
+  input.wish.set(0, 0, 0);
+  if (f !== 0 || r !== 0) {
+    const sin = Math.sin(player.yaw);
+    const cos = Math.cos(player.yaw);
+    // forward = (-sin, 0, -cos), right = (cos, 0, -sin)
+    input.wish.x = -sin * f + cos * r;
+    input.wish.z = -cos * f - sin * r;
+    if (input.wish.lengthSq() > 1) input.wish.normalize();
+  }
+}
+
+function tick(dt) {
+  const playing = state === 'playing';
+  const inWorld = world && player;
+
+  if (playing && inWorld) {
+    updateInput();
+
+    // Safety: never let the player fall out of streamed chunks.
+    const pcx = Math.floor(player.pos.x) >> 4;
+    const pcz = Math.floor(player.pos.z) >> 4;
+    if (!world.getChunk(pcx, pcz)) world.ensureChunkAt(player.pos.x, player.pos.z);
+
+    player.update(dt, world, input);
+    updateCamera(dt);
+
+    world.update(dt, player.pos);
+    const locked = document.pointerLockElement === canvas;
+    interaction.update(dt, locked, input);
+    entities.update(dt, player.pos, true);
+    particles.update(dt);
+    sky.setUnderwater(player.headInWater);
+    ui.setUnderwater(player.headInWater);
+
+    if (player.headInWater && !waterHintShown) {
+      waterHintShown = true;
+      ui.toast('Underwater — swim up with Space', 'info');
+    }
+    if (!player.headInWater) waterHintShown = false;
+
+    // Footsteps
+    if (player.onGround && player.walkSpeed > 1.1 && !player.inWater) {
+      footstepTimer -= dt * (player.walkSpeed / 4.4);
+      if (footstepTimer <= 0) {
+        footstepTimer = 0.42;
+        audio.step();
+        interaction.footstep(world, player);
+      }
+    } else {
+      footstepTimer = Math.min(footstepTimer, 0.12);
+    }
+
+    timeOfDay = (timeOfDay + dt / DAY_LENGTH) % 1;
+    sky.update(dt, timeOfDay, camera.position, player.pos);
+    ui.setTime(timeOfDay);
+    ui.updateVitals(player);
+    ui.refresh();
+
+    // Auto-save timer (also handled by interval; this keeps it game-time based).
+    autoSaveTimer += dt;
+    if (autoSaveTimer > 25) {
+      autoSaveTimer = 0;
+      saveGame(true);
+    }
+
+    // Debug overlay
+    debugAccum += dt;
+    if (settings.showDebug && debugAccum > 0.18) {
+      debugAccum = 0;
+      const c = world.getChunk(pcx, pcz);
+      const stats = world.getSnapshotStats();
+      const py = player.pos;
+      ui.setDebug(
+        `Voxelcraft ${fps.toFixed(0)} fps\n`
+        + `XYZ  ${py.x.toFixed(1)} / ${py.y.toFixed(1)} / ${py.z.toFixed(1)}\n`
+        + `Chunk ${pcx}, ${pcz}${c ? '' : ' (unloaded!)'}\n`
+        + `Chunks ${stats.chunks}  ·  Tris ${(stats.triangles / 1000).toFixed(1)}k\n`
+        + `Edits ${stats.edits}  ·  Animals ${entities.animals.length}\n`
+        + `Time ${(timeOfDay * 24).toFixed(1)}h  ·  Mode ${currentMode}${player.flying ? ' · flying' : ''}\n`
+        + `Draws ${renderer.info.render.calls}`,
+      );
+    }
+
+    if (document.pointerLockElement !== canvas) {
+      ui.setLookHint(true, 'Click to play');
+      ui.setCrosshair(false);
+    } else {
+      ui.setLookHint(false);
+      ui.setCrosshair(true);
+    }
+  } else if (world && player) {
+    // Freeze the world but keep visuals consistent.
+    updateCamera(dt);
+  }
+
+  if (renderer) renderer.render(scene, camera);
+}
+
+function animate(now) {
+  requestAnimationFrame(animate);
+  const dtRaw = (now - lastFrame) / 1000;
+  lastFrame = now;
+  const dt = Math.min(0.05, Math.max(0.0001, dtRaw));
+
+  fpsAccum += dtRaw;
+  fpsFrames++;
+  if (fpsAccum >= 0.5) {
+    fps = fpsFrames / fpsAccum;
+    fpsAccum = 0;
+    fpsFrames = 0;
+  }
+
+  try {
+    tick(dt);
+  } catch (err) {
+    console.error('Frame error', err);
+  }
+}
+
+// ---- Resize -----------------------------------------------------------------
+
+function onResize() {
+  const w = window.innerWidth;
+  const h = window.innerHeight;
+  if (renderer) {
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    renderer.setSize(w, h);
+  }
+  if (camera) {
+    camera.aspect = w / h;
+    camera.updateProjectionMatrix();
+  }
+}
+
+window.addEventListener('resize', onResize);
+
+// ---- Boot -------------------------------------------------------------------
+
+chooseMode('survival');
+ui.showHUD(false);
+ui.setCrosshair(false);
+requestAnimationFrame(animate);
+
+// Friendly keyboard shortcut on the start screen: Enter creates a world.
+document.addEventListener('keydown', (e) => {
+  if (state === 'start' && e.code === 'Enter' && document.activeElement?.tagName !== 'INPUT') {
+    $('btn-create').click();
+  }
+});
+
+// Expose a tiny debug handle for the console / automated checks.
+window.voxelcraft = {
+  get state() { return state; },
+  get world() { return world; },
+  get player() { return player; },
+  get inventory() { return ui.inventory; },
+  get interaction() { return interaction; },
+  get entities() { return entities; },
+  get camera() { return camera; },
+  get renderer() { return renderer; },
+  get sky() { return sky; },
+  get settings() { return settings; },
+  get timeOfDay() { return timeOfDay; },
+  setTime: (t) => {
+    timeOfDay = ((Number(t) || 0) % 1 + 1) % 1;
+    if (ui) ui.setTime(timeOfDay);
+  },
+  save: () => saveGame(false),
+  start: (seed = 12345, mode = 'survival') => startWorld({ seed, mode }),
+  resume: resumeGame,
+  pause: pauseGame,
+};
