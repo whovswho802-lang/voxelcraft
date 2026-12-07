@@ -277,6 +277,21 @@ document.getElementById('btn-join-room')?.addEventListener('click', async () => 
   }
 });
 
+document.getElementById('btn-support')?.addEventListener('click', () => {
+  audio.ensure(); audio.click();
+  const url = localStorage.getItem('voxelcraft_support_url') || 'https://github.com/whovswho802-lang/voxelcraft';
+  window.open(url, '_blank', 'noopener');
+});
+
+// skin color
+try {
+  const savedColor = localStorage.getItem('voxelcraft_skin_color');
+  if (savedColor && document.getElementById('mp-color')) document.getElementById('mp-color').value = savedColor;
+  document.getElementById('mp-color')?.addEventListener('input', (e) => {
+    try { localStorage.setItem('voxelcraft_skin_color', e.target.value); } catch {}
+  });
+} catch {}
+
 $('btn-start-settings').addEventListener('click', () => {
   settingsReturn = 'start';
   state = 'settings';
@@ -349,7 +364,7 @@ function ensureRemoteAvatar(id) {
   let p = mp.players.get(id);
   if (!p) return null;
   if (remoteAvatars.has(id)) return remoteAvatars.get(id);
-  const g = createRemoteAvatar(p.name || 'Player');
+  const g = createRemoteAvatar(p.name || 'Player', p.color || '#3c8bd6');
   g.position.set(p.x, p.y, p.z);
   g.userData.target = new THREE.Vector3(p.x, p.y, p.z);
   g.userData.yaw = p.yaw || 0;

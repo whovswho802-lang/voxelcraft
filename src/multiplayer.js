@@ -55,14 +55,18 @@ export class Multiplayer {
     });
   }
 
+  getColor() {
+    try { return localStorage.getItem('voxelcraft_skin_color') || '#3c8bd6'; } catch { return '#3c8bd6'; }
+  }
+
   async host(serverUrl, name, seed, mode) {
     await this.connect(serverUrl);
-    this._send({ type: 'host', name, seed, mode });
+    this._send({ type: 'host', name, seed, mode, color: this.getColor() });
   }
 
   async join(serverUrl, name, code) {
     await this.connect(serverUrl);
-    this._send({ type: 'join', name, code });
+    this._send({ type: 'join', name, code, color: this.getColor() });
   }
 
   disconnect() {
@@ -83,7 +87,7 @@ export class Multiplayer {
 
   sendState(player) {
     if (!this.connected) return;
-    this._send({ type: 'state', x: player.pos.x, y: player.pos.y, z: player.pos.z, yaw: player.yaw, pitch: player.pitch });
+    this._send({ type: 'state', x: player.pos.x, y: player.pos.y, z: player.pos.z, yaw: player.yaw, pitch: player.pitch, color: this.getColor() });
   }
 
   sendBlock(x, y, z, id) {
@@ -168,6 +172,7 @@ export class Multiplayer {
       p.target.set(msg.x, msg.y, msg.z);
       p.lastYaw = msg.yaw || 0;
       p.lastPitch = msg.pitch || 0;
+      if (msg.color) p.color = msg.color;
       p.hasTarget = true;
       return;
     }
@@ -185,9 +190,9 @@ export class Multiplayer {
 }
 
 // Simple remote player avatar (blocky)
-export function createRemoteAvatar(name) {
+export function createRemoteAvatar(name, color = '#3c8bd6') {
   const group = new THREE.Group();
-  const matBody = new THREE.MeshLambertMaterial({ color: 0x3c8bd6 });
+  const matBody = new THREE.MeshLambertMaterial({ color: new THREE.Color(color) });
   const matLeg = new THREE.MeshLambertMaterial({ color: 0x2f4f7a });
   const matHead = new THREE.MeshLambertMaterial({ color: 0xd8b088 });
   const matHair = new THREE.MeshLambertMaterial({ color: 0x5a3a22 });

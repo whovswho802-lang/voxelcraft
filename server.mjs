@@ -98,7 +98,7 @@ function broadcast(room, obj, exceptId = null) {
 function roomSnapshot(room) {
   const players = [];
   for (const [id, p] of room.players) {
-    players.push({ id, name: p.name, x: p.x, y: p.y, z: p.z, yaw: p.yaw, pitch: p.pitch, mode: p.mode });
+    players.push({ id, name: p.name, x: p.x, y: p.y, z: p.z, yaw: p.yaw, pitch: p.pitch, mode: p.mode, color: p.color || '#3c8bd6' });
   }
   return players;
 }
@@ -131,7 +131,8 @@ wss.on('connection', (ws) => {
       const name = safeName(msg.name);
       const seed = (Number(msg.seed) | 0) || 1;
       const mode = msg.mode === 'creative' ? 'creative' : 'survival';
-      const player = { id, name, ws, x: 0, y: 80, z: 0, yaw: 0, pitch: 0, mode };
+      const color = typeof msg.color === 'string' && /^#[0-9a-fA-F]{6}$/.test(msg.color) ? msg.color : '#3c8bd6';
+      const player = { id, name, ws, x: 0, y: 80, z: 0, yaw: 0, pitch: 0, mode, color };
       const room = { code, hostId: id, seed, mode, players: new Map([[id, player]]), edits: [], createdAt: Date.now() };
       rooms.set(code, room);
       ws._roomCode = code;
@@ -147,12 +148,13 @@ wss.on('connection', (ws) => {
       if (room.players.size >= 8) { send(ws, { type: 'error', message: 'Room is full (max 8 players).' }); return; }
       const id = makeId();
       const name = safeName(msg.name);
-      const player = { id, name, ws, x: 0, y: 80, z: 0, yaw: 0, pitch: 0, mode: room.mode };
+      const color = typeof msg.color === 'string' && /^#[0-9a-fA-F]{6}$/.test(msg.color) ? msg.color : '#3c8bd6';
+      const player = { id, name, ws, x: 0, y: 80, z: 0, yaw: 0, pitch: 0, mode: room.mode, color };
       room.players.set(id, player);
       ws._roomCode = code;
       ws._playerId = id;
       send(ws, { type: 'joined', code, id, seed: room.seed, mode: room.mode, hostId: room.hostId, players: roomSnapshot(room), edits: room.edits.slice(-50000) });
-      broadcast(room, { type: 'player_joined', player: { id, name, x: player.x, y: player.y, z: player.z, yaw: 0, pitch: 0, mode: player.mode } }, id);
+      broadcast(room, { type: 'player_joined', player: { id, name, x: player.x, y: player.y, z: player.z, yaw: 0, pitch: 0, mode: player.mode, color: player.color } }, id);
       return;
     }
 
@@ -168,7 +170,8 @@ wss.on('connection', (ws) => {
       if (typeof msg.z === 'number') me.z = msg.z;
       if (typeof msg.yaw === 'number') me.yaw = msg.yaw;
       if (typeof msg.pitch === 'number') me.pitch = msg.pitch;
-      broadcast(room, { type: 'state', id, x: me.x, y: me.y, z: me.z, yaw: me.yaw, pitch: me.pitch }, id);
+      if (typeof msg.color === 'string' && /^#[0-9a-fA-F]{6}$/.test(msg.color)) me.color = msg.color;
+      broadcast(room, { type: 'state', id, x: me.x, y: me.y, z: me.z, yaw: me.yaw, pitch: me.pitch, color: me.color || '#3c8bd6' }, id);
       return;
     }
 
