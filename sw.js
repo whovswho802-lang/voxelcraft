@@ -1,5 +1,5 @@
-﻿/* VoxelCraft service worker - basic offline support */
-const CACHE = 'voxelcraft-v1';
+/* VoxelCraft service worker - basic offline support */
+const CACHE = 'voxelcraft-v2';
 const PRECACHE = [
   './',
   './index.html',
