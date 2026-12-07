@@ -1,5 +1,7 @@
 # Voxelcraft
 
+![VoxelCraft Cover](assets/cover.jpg)
+
 A fully playable, Minecraft-inspired 3D voxel sandbox that runs entirely in the
 browser. Built with Three.js (vendored locally, so it works offline), procedural
 pixel-art textures, and a lot of greedy-meshed cubes.
