@@ -1,5 +1,5 @@
 /* VoxelCraft service worker - basic offline support */
-const CACHE = 'voxelcraft-v2';
+const CACHE = 'voxelcraft-v3';
 const PRECACHE = [
   './',
   './index.html',
@@ -63,17 +63,14 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Assets: cache-first, then network
+  // Assets: network-first, fall back to cache (avoids stale app on phones)
   event.respondWith(
-    caches.match(req).then((cached) => {
-      if (cached) return cached;
-      return fetch(req).then((res) => {
-        if (res && res.ok) {
-          const copy = res.clone();
-          caches.open(CACHE).then((c) => c.put(req, copy));
-        }
-        return res;
-      });
-    })
+    fetch(req).then((res) => {
+      if (res && res.ok) {
+        const copy = res.clone();
+        caches.open(CACHE).then((c) => c.put(req, copy));
+      }
+      return res;
+    }).catch(() => caches.match(req).then((cached) => cached || caches.match('./index.html')))
   );
 });
