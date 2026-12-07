@@ -8,6 +8,8 @@ pixel-art textures, and a lot of greedy-meshed cubes.
 
 No build step, no assets to download, no backend.
 
+**Play online:** https://voxelcraft-neap.onrender.com/
+
 ## Run it
 
 Serve the folder over HTTP (ES modules + import maps don't work from `file://`):
