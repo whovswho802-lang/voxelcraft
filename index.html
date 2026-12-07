@@ -252,6 +252,22 @@
     <span id="cursor-stack-count"></span>
   </div>
 
+  <!-- Touch controls -->
+  <div id="touch-controls" class="hidden" aria-hidden="false">
+    <div id="touch-look" class="touch-look"></div>
+    <div id="joy-zone">
+      <div id="joy-base"><div id="joy-stick"></div></div>
+    </div>
+    <div id="touch-buttons">
+      <button class="tbtn" id="tbtn-jump">JUMP</button>
+      <button class="tbtn" id="tbtn-mine">MINE</button>
+      <button class="tbtn" id="tbtn-place">PLACE</button>
+      <button class="tbtn small" id="tbtn-fly">FLY</button>
+      <button class="tbtn small" id="tbtn-inv">INV</button>
+      <button class="tbtn small" id="tbtn-pause">MENU</button>
+    </div>
+  </div>
+
   <script type="module" src="./src/main.js"></script>
   <script>
     if ('serviceWorker' in navigator) {

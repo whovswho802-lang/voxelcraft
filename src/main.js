@@ -1,5 +1,5 @@
 // -----------------------------------------------------------------------------
-// Voxelcraft — game bootstrap, state machine and main loop.
+// Voxelcraft â€” game bootstrap, state machine and main loop.
 // -----------------------------------------------------------------------------
 
 import * as THREE from 'three';
@@ -44,7 +44,7 @@ try {
   if (status) status.textContent = 'WebGL is not available in this browser.';
   const tagline = document.querySelector('.tagline');
   if (tagline) {
-    tagline.textContent = 'WebGL is unavailable — try a different browser or enable hardware acceleration.';
+    tagline.textContent = 'WebGL is unavailable â€” try a different browser or enable hardware acceleration.';
     tagline.style.color = '#7a1f1f';
   }
   for (const id of ['btn-create', 'btn-continue']) {
@@ -181,7 +181,7 @@ function refreshContinueButton() {
     if (mins >= 1440) when = `${Math.floor(mins / 1440)}d ago`;
     else if (mins >= 60) when = `${Math.floor(mins / 60)}h ago`;
     else if (mins >= 1) when = `${mins}m ago`;
-    cont.textContent = `Continue World · ${pendingSave.mode === 'creative' ? 'Creative' : 'Survival'} · ${when}`;
+    cont.textContent = `Continue World Â· ${pendingSave.mode === 'creative' ? 'Creative' : 'Survival'} Â· ${when}`;
   } else {
     cont.textContent = 'Continue Saved World';
   }
@@ -437,7 +437,7 @@ async function startWorld(opts) {
   ui.showHUD(false);
   ui.showLoading(true);
   ui._tipSet = false;
-  ui.setLoading(0, 'Preparing world…');
+  ui.setLoading(0, 'Preparing worldâ€¦');
 
   const save = opts.save || null;
   mpMode = !!opts.multiplayer;
@@ -503,7 +503,7 @@ async function startWorld(opts) {
     const cz = Math.floor(spawn.z / 16);
     const radius = Math.min(4, Math.max(2, settings.renderDistance));
     await world.generateInitial(cx, cz, radius, (p, status) => ui.setLoading(p, status));
-    ui.setLoading(0.98, 'Spawning…');
+    ui.setLoading(0.98, 'Spawningâ€¦');
 
     // Snap the player onto solid ground now that we have real blocks.
     if (!save || !save.player) {
@@ -524,7 +524,7 @@ async function startWorld(opts) {
     await new Promise((r) => setTimeout(r, 180));
   } catch (err) {
     console.error('World generation failed', err);
-    ui.setLoading(0.15, 'Could not generate world — see console');
+    ui.setLoading(0.15, 'Could not generate world â€” see console');
     state = 'start';
     ui.showLoading(false);
     ui.showStart(true);
@@ -539,7 +539,7 @@ async function startWorld(opts) {
   ui.setMode(currentMode);
   ui.setTime(timeOfDay);
   ui.refresh(true);
-  ui.setLookHint(true, 'Click to play');
+  ui.setLookHint(!touchMode, touchMode ? '' : 'Click to play');
   ui.setCrosshair(false);
 
   state = 'playing';
@@ -587,7 +587,7 @@ function saveGame(silent = false) {
     if (!silent) ui.toast('World saved', 'success');
     refreshContinueButton();
   } else {
-    ui.toast('Could not save — storage is full', 'danger');
+    ui.toast('Could not save â€” storage is full', 'danger');
   }
   return result.ok;
 }
@@ -613,7 +613,7 @@ function pauseGame() {
   if (document.pointerLockElement) document.exitPointerLock();
   saveGame(true);
   const info = world.getSnapshotStats();
-  ui.setPauseSub(`Seed ${currentSeed} · ${currentMode === 'creative' ? 'Creative' : 'Survival'} · ${info.edits} blocks changed`);
+  ui.setPauseSub(`Seed ${currentSeed} Â· ${currentMode === 'creative' ? 'Creative' : 'Survival'} Â· ${info.edits} blocks changed`);
   ui.showPause(true);
   ui.setLookHint(false);
   ui.setCrosshair(false);
@@ -627,7 +627,7 @@ function resumeGame() {
   ui.showSettings(false);
   ui.hideDeath();
   state = 'playing';
-  ui.setLookHint(true, 'Click to play');
+  ui.setLookHint(!touchMode, touchMode ? '' : 'Click to play');
   document.body.classList.remove('paused');
   requestLock();
 }
@@ -709,7 +709,7 @@ function closeInventory() {
   const inv = ui.inventory;
   if (inv.cursor) {
     const left = inv.addItem(inv.cursor.id, inv.cursor.count);
-    if (left > 0) ui.toast('Inventory full — some items were lost', 'danger');
+    if (left > 0) ui.toast('Inventory full â€” some items were lost', 'danger');
     inv.cursor = null;
     inv.touch();
   }
@@ -717,7 +717,7 @@ function closeInventory() {
   ui.setItemTooltip('');
   document.body.classList.remove('paused');
   state = 'playing';
-  ui.setLookHint(true, 'Click to play');
+  ui.setLookHint(!touchMode, touchMode ? '' : 'Click to play');
   requestLock();
 }
 
@@ -752,7 +752,7 @@ $('btn-respawn').addEventListener('click', () => {
   if (ground > 0) spawn.y = ground + 1.05;
   player.respawn(spawn);
   state = 'playing';
-  ui.setLookHint(true, 'Click to play');
+  ui.setLookHint(!touchMode, touchMode ? '' : 'Click to play');
   requestLock();
 });
 
@@ -764,8 +764,22 @@ $('btn-death-quit').addEventListener('click', () => {
 
 // ---- Pointer lock -----------------------------------------------------------
 
+const isTouch = ('ontouchstart' in window) || (navigator.maxTouchPoints > 0) || window.matchMedia('(pointer: coarse)').matches;
+let touchMode = isTouch;
+
+function setTouchControlsVisible(on) {
+  const el = document.getElementById('touch-controls');
+  if (!el) return;
+  el.classList.toggle('active', !!on);
+}
+
 function requestLock() {
   if (state !== 'playing') return;
+  if (touchMode) {
+    ui.setLookHint(false);
+    ui.setCrosshair(true);
+    return;
+  }
   if (document.pointerLockElement === canvas) return;
   try {
     const p = canvas.requestPointerLock?.();
@@ -781,6 +795,12 @@ canvas.addEventListener('click', () => {
   if (state === 'playing' && !pointerLocked) requestLock();
 });
 
+// Touch: tap to start when paused/playing but not locked
+canvas.addEventListener('touchstart', (e) => {
+  if (!touchMode) return;
+  if (state === 'playing') { audio.ensure(); ui.setLookHint(false); ui.setCrosshair(true); }
+}, { passive: true });
+
 document.addEventListener('pointerlockchange', () => {
   pointerLocked = document.pointerLockElement === canvas;
   if (pointerLocked) {
@@ -793,7 +813,13 @@ document.addEventListener('pointerlockchange', () => {
     input.right = false;
     input.jump = false;
     if (state === 'playing') {
-      pauseGame();
+      if (touchMode) {
+        // no pointer lock on touch; keep playing
+        ui.setCrosshair(true);
+        ui.setLookHint(false);
+      } else {
+        pauseGame();
+      }
     } else if (state !== 'loading') {
       ui.setCrosshair(false);
     }
@@ -938,6 +964,7 @@ document.addEventListener('wheel', (e) => {
 }, { passive: false });
 
 canvas.addEventListener('contextmenu', (e) => e.preventDefault());
+document.addEventListener('touchmove', (e) => { if (state === 'playing') e.preventDefault(); }, { passive: false });
 document.addEventListener('contextmenu', (e) => {
   if (state === 'playing') e.preventDefault();
 });
@@ -968,24 +995,59 @@ let fpsFrames = 0;
 let fps = 60;
 let debugAccum = 0;
 
+// ---- Touch / Gamepad state --------------------------------------------------
+const touchState = { moveX: 0, moveY: 0, lookDx: 0, lookDy: 0, jump: false, mine: false, place: false };
+let gamepadLookX = 0, gamepadLookY = 0;
+
 function updateInput() {
   if (!player) return;
-  input.jump = keys.has('Space');
-  input.sprint = (keys.has('ShiftLeft') || keys.has('ShiftRight')) && !player.flying;
-  input.flyUp = keys.has('Space');
-  input.flyDown = keys.has('ShiftLeft') || keys.has('ShiftRight') || keys.has('ControlLeft');
+  const gp = getGamepad();
 
-  const f = (keys.has('KeyW') ? 1 : 0) - (keys.has('KeyS') ? 1 : 0);
-  const r = (keys.has('KeyD') ? 1 : 0) - (keys.has('KeyA') ? 1 : 0);
+  input.jump = keys.has('Space') || touchState.jump || !!(gp && gp.buttons[0]?.pressed);
+  input.sprint = ((keys.has('ShiftLeft') || keys.has('ShiftRight')) && !player.flying) || !!(gp && (gp.buttons[10]?.pressed || (gp.axes[2]*gp.axes[2]+gp.axes[3]*gp.axes[3]) < 0 && false));
+  input.flyUp = keys.has('Space') || touchState.jump || !!(gp && gp.buttons[0]?.pressed);
+  input.flyDown = keys.has('ShiftLeft') || keys.has('ShiftRight') || keys.has('ControlLeft') || !!(gp && gp.buttons[1]?.pressed);
+
+  let f = (keys.has('KeyW') ? 1 : 0) - (keys.has('KeyS') ? 1 : 0);
+  let r = (keys.has('KeyD') ? 1 : 0) - (keys.has('KeyA') ? 1 : 0);
+  // touch joystick: moveY negative = forward
+  f += -touchState.moveY;
+  r += touchState.moveX;
+  // gamepad left stick
+  if (gp) {
+    const ax = Math.abs(gp.axes[0]) > 0.18 ? gp.axes[0] : 0;
+    const ay = Math.abs(gp.axes[1]) > 0.18 ? gp.axes[1] : 0;
+    r += ax;
+    f += -ay;
+    // right stick look
+    const rx = Math.abs(gp.axes[2]) > 0.18 ? gp.axes[2] : 0;
+    const ry = Math.abs(gp.axes[3]) > 0.18 ? gp.axes[3] : 0;
+    const lookSpeed = 2.2 * (1/60);
+    player.yaw -= rx * lookSpeed;
+    player.pitch -= ry * lookSpeed;
+    const lim = Math.PI / 2 - 0.015;
+    player.pitch = clamp(player.pitch, -lim, lim);
+    // triggers/buttons
+    if (gp.buttons[7] && gp.buttons[7].value > 0.3) input.left = true;
+    if (gp.buttons[6] && gp.buttons[6].value > 0.3) { if (!input.right) interaction.onMouseDown(2); input.right = true; }
+  }
+
   input.wish.set(0, 0, 0);
-  if (f !== 0 || r !== 0) {
+  if (Math.abs(f) > 0.001 || Math.abs(r) > 0.001) {
     const sin = Math.sin(player.yaw);
     const cos = Math.cos(player.yaw);
     // forward = (-sin, 0, -cos), right = (cos, 0, -sin)
     input.wish.x = -sin * f + cos * r;
     input.wish.z = -cos * f - sin * r;
-    if (input.wish.lengthSq() > 1) input.wish.normalize();
+    const len = input.wish.length();
+    if (len > 1) input.wish.multiplyScalar(1 / len);
   }
+}
+
+function getGamepad() {
+  const pads = navigator.getGamepads ? navigator.getGamepads() : [];
+  for (const p of pads) { if (p) return p; }
+  return null;
 }
 
 function tick(dt) {
@@ -994,6 +1056,26 @@ function tick(dt) {
 
   if (playing && inWorld) {
     updateInput();
+
+    // Touch look
+    if (touchMode && player && (touchState.lookDx || touchState.lookDy)) {
+      const sens = (settings.sensitivity || 1) * 0.0042;
+      player.yaw -= touchState.lookDx * sens;
+      player.pitch -= touchState.lookDy * sens;
+      const lim = Math.PI / 2 - 0.015;
+      player.pitch = clamp(player.pitch, -lim, lim);
+      touchState.lookDx = 0;
+      touchState.lookDy = 0;
+    }
+    // Touch mine/place
+    if (touchMode) {
+      if (touchState.mine) { input.left = true; }
+      if (touchState.place && !input.right) { interaction.onMouseDown(2); input.right = true; }
+      if (!touchState.place && ! (getGamepad() && getGamepad().buttons[6] && getGamepad().buttons[6].value > 0.3)) {
+        // only clear right if touch released it (and no gamepad)
+        if (!keys.has('MouseRight')) { /* managed below */ }
+      }
+    }
 
     // Safety: never let the player fall out of streamed chunks.
     const pcx = Math.floor(player.pos.x) >> 4;
@@ -1024,7 +1106,7 @@ function tick(dt) {
 
     if (player.headInWater && !waterHintShown) {
       waterHintShown = true;
-      ui.toast('Underwater — swim up with Space', 'info');
+      ui.toast('Underwater â€” swim up with Space', 'info');
     }
     if (!player.headInWater) waterHintShown = false;
 
@@ -1064,15 +1146,18 @@ function tick(dt) {
         `Voxelcraft ${fps.toFixed(0)} fps\n`
         + `XYZ  ${py.x.toFixed(1)} / ${py.y.toFixed(1)} / ${py.z.toFixed(1)}\n`
         + `Chunk ${pcx}, ${pcz}${c ? '' : ' (unloaded!)'}\n`
-        + `Chunks ${stats.chunks}  ·  Tris ${(stats.triangles / 1000).toFixed(1)}k\n`
-        + `Edits ${stats.edits}  ·  Animals ${entities.animals.length}\n`
-        + `Time ${(timeOfDay * 24).toFixed(1)}h  ·  Mode ${currentMode}${player.flying ? ' · flying' : ''}\n`
+        + `Chunks ${stats.chunks}  Â·  Tris ${(stats.triangles / 1000).toFixed(1)}k\n`
+        + `Edits ${stats.edits}  Â·  Animals ${entities.animals.length}\n`
+        + `Time ${(timeOfDay * 24).toFixed(1)}h  Â·  Mode ${currentMode}${player.flying ? ' Â· flying' : ''}\n`
         + `Draws ${renderer.info.render.calls}`,
       );
     }
 
-    if (document.pointerLockElement !== canvas) {
-      ui.setLookHint(true, 'Click to play');
+    if (touchMode) {
+      ui.setLookHint(false);
+      ui.setCrosshair(true);
+    } else if (document.pointerLockElement !== canvas) {
+      ui.setLookHint(!touchMode, touchMode ? '' : 'Click to play');
       ui.setCrosshair(false);
     } else {
       ui.setLookHint(false);
@@ -1124,11 +1209,109 @@ function onResize() {
 
 window.addEventListener('resize', onResize);
 
+// ---- Touch controls wiring -------------------------------------------------
+function initTouchControls() {
+  const controls = document.getElementById('touch-controls');
+  const joyZone = document.getElementById('joy-zone');
+  const joyStick = document.getElementById('joy-stick');
+  const look = document.getElementById('touch-look');
+  if (!controls) return;
+
+  function showForState() {
+    const show = touchMode && (state === 'playing');
+    controls.classList.toggle('active', show);
+  }
+  setInterval(showForState, 250);
+
+  // Joystick
+  let joyId = null; let joyCx = 0; let joyCy = 0;
+  function joyReset() {
+    joyId = null; touchState.moveX = 0; touchState.moveY = 0;
+    if (joyStick) joyStick.style.transform = 'translate(0px,0px)';
+  }
+  if (joyZone) {
+    joyZone.addEventListener('pointerdown', (e) => {
+      if (!touchMode || state !== 'playing') return;
+      joyId = e.pointerId; joyZone.setPointerCapture(e.pointerId);
+      const r = joyZone.getBoundingClientRect();
+      joyCx = r.left + r.width/2; joyCy = r.top + r.height/2;
+      e.preventDefault();
+    });
+    joyZone.addEventListener('pointermove', (e) => {
+      if (e.pointerId !== joyId) return;
+      const dx = e.clientX - joyCx;
+      const dy = e.clientY - joyCy;
+      const max = 48;
+      const len = Math.hypot(dx,dy) || 1;
+      const cl = Math.min(len, max);
+      const nx = dx/len*cl, ny = dy/len*cl;
+      if (joyStick) joyStick.style.transform = `translate(${nx}px,${ny}px)`;
+      touchState.moveX = nx / max;
+      touchState.moveY = ny / max;
+      e.preventDefault();
+    });
+    const joyEnd = (e) => { if (e.pointerId === joyId) joyReset(); };
+    joyZone.addEventListener('pointerup', joyEnd);
+    joyZone.addEventListener('pointercancel', joyEnd);
+  }
+
+  // Look drag
+  let lookId = null; let lastLX = 0; let lastLY = 0;
+  if (look) {
+    look.addEventListener('pointerdown', (e) => {
+      if (!touchMode || state !== 'playing') return;
+      // ignore if on buttons area
+      lookId = e.pointerId; lastLX = e.clientX; lastLY = e.clientY;
+      look.setPointerCapture(e.pointerId);
+      e.preventDefault();
+    });
+    look.addEventListener('pointermove', (e) => {
+      if (e.pointerId !== lookId) return;
+      touchState.lookDx += (e.clientX - lastLX);
+      touchState.lookDy += (e.clientY - lastLY);
+      lastLX = e.clientX; lastLY = e.clientY;
+      e.preventDefault();
+    });
+    const lookEnd = (e) => { if (e.pointerId === lookId) { lookId = null; } };
+    look.addEventListener('pointerup', lookEnd);
+    look.addEventListener('pointercancel', lookEnd);
+  }
+
+  function bindHold(id, onDown, onUp) {
+    const el = document.getElementById(id);
+    if (!el) return;
+    const down = (e) => { e.preventDefault(); e.stopPropagation(); el.classList.add('active'); onDown(); };
+    const up = (e) => { e.preventDefault(); e.stopPropagation(); el.classList.remove('active'); onUp(); };
+    el.addEventListener('pointerdown', down);
+    el.addEventListener('pointerup', up);
+    el.addEventListener('pointercancel', up);
+    el.addEventListener('pointerleave', up);
+  }
+
+  bindHold('tbtn-jump', () => { touchState.jump = true; }, () => { touchState.jump = false; });
+  bindHold('tbtn-mine', () => { touchState.mine = true; input.left = true; }, () => { touchState.mine = false; input.left = false; });
+  bindHold('tbtn-place', () => { touchState.place = true; }, () => { touchState.place = false; input.right = false; });
+
+  document.getElementById('tbtn-fly')?.addEventListener('click', (e) => {
+    e.preventDefault(); e.stopPropagation();
+    if (currentMode === 'creative' && player) { player.toggleFly(); ui.toast(player.flying ? 'Flight enabled' : 'Flight disabled', 'info'); }
+  });
+  document.getElementById('tbtn-inv')?.addEventListener('click', (e) => {
+    e.preventDefault(); e.stopPropagation();
+    if (state === 'playing') openInventory(); else if (state === 'inventory') closeInventory();
+  });
+  document.getElementById('tbtn-pause')?.addEventListener('click', (e) => {
+    e.preventDefault(); e.stopPropagation();
+    if (state === 'playing') pauseGame(); else if (state === 'paused') resumeGame();
+  });
+}
+
 // ---- Boot -------------------------------------------------------------------
 
 chooseMode('survival');
 ui.showHUD(false);
 ui.setCrosshair(false);
+initTouchControls();
 requestAnimationFrame(animate);
 
 // Friendly keyboard shortcut on the start screen: Enter creates a world.

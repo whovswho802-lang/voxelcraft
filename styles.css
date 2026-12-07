@@ -1413,3 +1413,19 @@ input[type='range']::-moz-range-thumb {
     animation: none !important;
   }
 }
+
+/* ---- Touch controls ---- */
+#touch-controls { position: fixed; inset: 0; z-index: 30; pointer-events: none; display: none; }
+#touch-controls.active { display: block; }
+#touch-look { position: absolute; top: 0; right: 0; width: 55%; height: calc(100% - 220px); pointer-events: auto; touch-action: none; z-index: 31; }
+#joy-zone { position: absolute; left: 18px; bottom: 18px; width: 170px; height: 170px; pointer-events: auto; touch-action: none; z-index: 32; }
+#joy-base { position: absolute; inset: 0; border-radius: 50%; background: rgba(255,255,255,.08); border: 2px solid rgba(255,255,255,.22); }
+#joy-stick { position: absolute; left: 50%; top: 50%; width: 72px; height: 72px; margin-left: -36px; margin-top: -36px; border-radius: 50%; background: rgba(255,255,255,.22); border: 2px solid rgba(255,255,255,.35); transform: translate(0px,0px); }
+#touch-buttons { position: absolute; right: 16px; bottom: 18px; display: grid; grid-template-columns: repeat(2, 84px); gap: 10px; pointer-events: auto; z-index: 33; }
+.tbtn { height: 64px; border-radius: 14px; border: 2px solid rgba(255,255,255,.25); background: rgba(0,0,0,.28); color: #fff; font: 700 13px/1 monospace; letter-spacing: .04em; touch-action: manipulation; user-select: none; -webkit-user-select: none; }
+.tbtn.small { height: 48px; font-size: 11px; }
+.tbtn:active, .tbtn.active { background: rgba(255,255,255,.18); transform: scale(0.98); }
+@media (pointer: coarse), (max-width: 900px) {
+  #touch-controls.auto { display: block; }
+  #look-hint { font-size: 14px; }
+}
