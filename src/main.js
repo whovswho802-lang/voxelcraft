@@ -279,7 +279,7 @@ document.getElementById('btn-join-room')?.addEventListener('click', async () => 
 
 document.getElementById('btn-support')?.addEventListener('click', () => {
   audio.ensure(); audio.click();
-  const url = localStorage.getItem('voxelcraft_support_url') || 'https://github.com/whovswho802-lang/voxelcraft';
+  const url = localStorage.getItem('voxelcraft_support_url') || 'https://buymeacoffee.com/whovswho80g';
   window.open(url, '_blank', 'noopener');
 });
 
