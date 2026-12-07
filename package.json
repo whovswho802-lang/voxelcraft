@@ -6,5 +6,8 @@
   "description": "A fully playable Minecraft-inspired voxel sandbox built with Three.js.",
   "scripts": {
     "start": "node server.mjs"
+  },
+  "dependencies": {
+    "ws": "^8.23.1"
   }
 }

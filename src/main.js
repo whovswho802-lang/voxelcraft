@@ -18,6 +18,8 @@ import { UI } from './ui.js';
 import {
   loadSettings, saveSettings, loadSave, writeSave, clearSave, DEFAULT_SETTINGS,
 } from './save.js';
+
+import { Multiplayer, createRemoteAvatar } from './multiplayer.js';
 import { clamp } from './utils.js';
 
 const $ = (id) => document.getElementById(id);
@@ -56,6 +58,11 @@ const atlas = materials.atlas;
 
 const audio = new AudioManager();
 const settings = loadSettings();
+
+const mp = new Multiplayer();
+let mpMode = false; // true when playing in a multiplayer room
+let mpSendAccum = 0;
+const remoteAvatars = new Map(); // id -> group
 
 const inventory = new Inventory();
 inventory.mode = 'survival';
@@ -198,6 +205,78 @@ $('btn-continue').addEventListener('click', () => {
   }
 });
 
+// ---- Multiplayer ------------------------------------------------------------
+function mpName() {
+  const v = (document.getElementById('mp-name')?.value || '').trim() || 'Player';
+  try { localStorage.setItem('voxelcraft_mp_name', v); } catch {}
+  return v;
+}
+try {
+  const saved = localStorage.getItem('voxelcraft_mp_name');
+  if (saved && document.getElementById('mp-name')) document.getElementById('mp-name').value = saved;
+} catch {}
+// Prefill server URL when on localhost
+try {
+  const srv = document.getElementById('mp-server');
+  if (srv && !srv.value) {
+    if (location.hostname === 'localhost' || location.hostname === '127.0.0.1') {
+      srv.value = `${location.protocol === 'https:' ? 'wss:' : 'ws:'}//${location.host}`;
+    } else {
+      srv.placeholder = 'wss://YOUR-SERVER.example.com (run server.mjs)';
+    }
+  }
+} catch {}
+function mpServer() {
+  const v = (document.getElementById('mp-server')?.value || '').trim();
+  if (v) return v;
+  const host = location.hostname;
+  if (!host || location.protocol === 'file:') return 'ws://127.0.0.1:8080';
+  const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
+  return `${proto}//${location.host}`;
+}
+
+mp.onError = (msg) => { mpSetStatus(msg, true); ui.toast(msg, 'danger'); };
+mp.onStatus = (msg) => { mpSetStatus(msg, false); };
+mp.onChat = (m) => {
+  if (m.system) mpLog(`* ${m.text}`);
+  else mpLog(`${m.name}: ${m.text}`);
+};
+mp.onPlayerCount = () => { mpUpdateHUD(); };
+mp.onBlock = (msg) => {
+  if (!mpMode || !world) return;
+  if (typeof msg.x !== 'number') return;
+  world.setBlock(msg.x|0, msg.y|0, msg.z|0, msg.id|0, true);
+};
+mp.onJoined = (info) => {
+  mp.name = mpName();
+  mpSetStatus(info.host ? `Room created: ${info.code}` : `Joined room: ${info.code}`, false);
+  startWorld({ seed: info.seed, mode: info.mode || 'survival', multiplayer: true, mpEdits: info.edits || [] });
+};
+
+document.getElementById('btn-host-room')?.addEventListener('click', async () => {
+  audio.ensure(); audio.click();
+  try {
+    mpSetStatus('Connecting...');
+    await mp.host(mpServer(), mpName(), seedFromInput($('seed-input').value), currentMode);
+  } catch (e) {
+    mpSetStatus(e.message || 'Could not connect.', true);
+    ui.toast(e.message || 'Could not connect to multiplayer server.', 'danger');
+  }
+});
+
+document.getElementById('btn-join-room')?.addEventListener('click', async () => {
+  audio.ensure(); audio.click();
+  const code = (document.getElementById('mp-code')?.value || '').trim().toUpperCase();
+  if (!code) { mpSetStatus('Enter a room code.', true); return; }
+  try {
+    mpSetStatus('Connecting...');
+    await mp.join(mpServer(), mpName(), code);
+  } catch (e) {
+    mpSetStatus(e.message || 'Could not connect.', true);
+    ui.toast(e.message || 'Could not connect to multiplayer server.', 'danger');
+  }
+});
+
 $('btn-start-settings').addEventListener('click', () => {
   settingsReturn = 'start';
   state = 'settings';
@@ -240,7 +319,89 @@ ui.bindSettings(settings, (key, value) => {
 
 // ---- World lifecycle --------------------------------------------------------
 
+function mpSetStatus(text, isError = false) {
+  const el = document.getElementById('mp-status');
+  if (el) { el.textContent = text || ''; el.style.color = isError ? '#ff9b9b' : '#cfe8ff'; }
+}
+
+function mpLog(text) {
+  const el = document.getElementById('mp-chat-log');
+  if (!el) return;
+  const line = document.createElement('div');
+  line.textContent = text;
+  el.appendChild(line);
+  while (el.childNodes.length > 60) el.removeChild(el.firstChild);
+  el.scrollTop = el.scrollHeight;
+}
+
+function mpUpdateHUD() {
+  const hud = document.getElementById('mp-hud');
+  if (!hud) return;
+  if (!mpMode || !mp.code) { hud.classList.add('hidden'); return; }
+  hud.classList.remove('hidden');
+  const code = document.getElementById('mp-room-code');
+  const count = document.getElementById('mp-player-count');
+  if (code) code.textContent = mp.code;
+  if (count) count.textContent = ` (${mp.playerCount} player${mp.playerCount === 1 ? '' : 's'})`;
+}
+
+function ensureRemoteAvatar(id) {
+  let p = mp.players.get(id);
+  if (!p) return null;
+  if (remoteAvatars.has(id)) return remoteAvatars.get(id);
+  const g = createRemoteAvatar(p.name || 'Player');
+  g.position.set(p.x, p.y, p.z);
+  g.userData.target = new THREE.Vector3(p.x, p.y, p.z);
+  g.userData.yaw = p.yaw || 0;
+  g.userData.pitch = 0;
+  scene.add(g);
+  remoteAvatars.set(id, g);
+  return g;
+}
+
+function removeRemoteAvatar(id) {
+  const g = remoteAvatars.get(id);
+  if (!g) return;
+  if (scene) scene.remove(g);
+  g.traverse(o => { if (o.geometry) o.geometry.dispose(); if (o.material) o.material.dispose?.(); });
+  remoteAvatars.delete(id);
+}
+
+function syncRemoteAvatars(dt) {
+  if (!mpMode) return;
+  // add/update
+  for (const [id, p] of mp.players) {
+    const g = ensureRemoteAvatar(id);
+    if (!g) continue;
+    const target = p.target || g.userData.target;
+    g.position.lerp(target, Math.min(1, dt * 12));
+    // yaw smooth
+    const yaw = p.lastYaw || 0;
+    g.rotation.y = yaw;
+    // simple walk bob
+    const dx = target.x - g.position.x;
+    const dz = target.z - g.position.z;
+    const moving = (dx*dx+dz*dz) > 0.0005;
+    g.userData.walk = (g.userData.walk || 0) + (moving ? dt * 8 : -dt * 8);
+    g.userData.walk = Math.max(0, Math.min(1, g.userData.walk));
+    const bob = Math.sin(performance.now() * 0.01) * 0.03 * g.userData.walk;
+    g.position.y = g.position.y + bob * 0.1;
+  }
+  // remove stale
+  for (const id of Array.from(remoteAvatars.keys())) {
+    if (!mp.players.has(id)) removeRemoteAvatar(id);
+  }
+  mpUpdateHUD();
+}
+
 function disposeGame() {
+  // remove remote avatars from scene (meshes disposed below by scene reset context)
+  for (const [id, g] of remoteAvatars) {
+    if (scene) scene.remove(g);
+    g.traverse(o => { if (o.geometry) o.geometry.dispose?.(); if (o.material && o.material.dispose) { try{o.material.dispose();}catch{} } });
+  }
+  remoteAvatars.clear();
+
   if (interaction) {
     interaction.setEnabled(false);
     scene.remove(interaction.selection);
@@ -279,6 +440,7 @@ async function startWorld(opts) {
   ui.setLoading(0, 'Preparing world…');
 
   const save = opts.save || null;
+  mpMode = !!opts.multiplayer;
   currentMode = opts.mode === 'creative' ? 'creative' : 'survival';
   currentSeed = (opts.seed | 0) || 1;
 
@@ -304,6 +466,9 @@ async function startWorld(opts) {
 
   world = new World(scene, materials, currentSeed, settings);
   world.ingestEdits(save ? save.edits : null);
+  if (mpMode && Array.isArray(opts.mpEdits) && opts.mpEdits.length) {
+    world.ingestEdits(opts.mpEdits);
+  }
 
   // Seed spawn point before generating so we only load chunks near it.
   let spawn;
@@ -329,6 +494,7 @@ async function startWorld(opts) {
   entities = new EntityManager(scene, world, audio);
   interaction = new Interaction({
     scene, world, player, inventory: inv, materials, ui, audio, particles,
+    onBlockChange: (x, y, z, id) => { if (mpMode) mp.sendBlock(x, y, z, id); },
   });
   timeOfDay = typeof save?.timeOfDay === 'number' ? save.timeOfDay : 0.3;
 
@@ -381,8 +547,16 @@ async function startWorld(opts) {
   footstepTimer = 0;
   waterHintShown = false;
   updateHUDStatic();
-  saveGame(true);
-  if (currentMode === 'creative') ui.toast('Creative mode · F to fly · E opens the block palette', 'info');
+  if (!mpMode) saveGame(true);
+  if (currentMode === 'creative') ui.toast('Creative mode: F to fly, E opens block palette', 'info');
+  if (mpMode) {
+    mpUpdateHUD();
+    mpLog(`Joined room ${mp.code}.`);
+    ui.toast(`Multiplayer room: ${mp.code}`, 'success');
+    mp.sendState(player);
+  } else {
+    mpUpdateHUD();
+  }
   requestLock();
 }
 
@@ -404,6 +578,7 @@ function buildSaveData() {
 
 function saveGame(silent = false) {
   if (!world || !player) return false;
+  if (mpMode) return false;
   const data = buildSaveData();
   if (!data) return false;
   const result = writeSave(data);
@@ -494,6 +669,7 @@ $('btn-reset').addEventListener('click', () => {
 
 function quitToTitle(fromReset = false) {
   if (!fromReset) saveGame(true);
+  if (mpMode) { mp.disconnect(); mpMode = false; mpUpdateHUD(); mpSetStatus('Disconnected.'); }
   state = 'start';
   if (document.pointerLockElement) document.exitPointerLock();
   disposeGame();
@@ -832,6 +1008,17 @@ function tick(dt) {
     interaction.update(dt, locked, input);
     entities.update(dt, player.pos, true);
     particles.update(dt);
+
+    // Multiplayer sync
+    if (mpMode) {
+      syncRemoteAvatars(dt);
+      mpSendAccum += dt;
+      if (mpSendAccum >= 0.08) {
+        mpSendAccum = 0;
+        mp.sendState(player);
+      }
+    }
+
     sky.setUnderwater(player.headInWater);
     ui.setUnderwater(player.headInWater);
 

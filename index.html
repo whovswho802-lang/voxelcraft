@@ -76,7 +76,27 @@
           <div id="save-info" class="save-info hidden"></div>
 
           <button id="btn-start-settings" class="link-btn">⚙ Settings</button>
-        </section>
+        
+          <hr class="panel-divider" style="margin:14px 0;border:0;border-top:1px solid rgba(255,255,255,.12);" />
+          <h3 style="margin:0 0 8px;font-size:14px;letter-spacing:.08em;">Multiplayer</h3>
+          <label class="field">
+            <span>PLAYER NAME</span>
+            <input id="mp-name" maxlength="18" placeholder="Your name" autocomplete="off" spellcheck="false" />
+          </label>
+          <label class="field">
+            <span>SERVER (leave blank for this server)</span>
+            <input id="mp-server" maxlength="120" placeholder="ws://localhost:8080" autocomplete="off" spellcheck="false" />
+          </label>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;">
+            <button id="btn-host-room" class="mc-btn" style="flex:1;min-width:120px;">Host Room</button>
+          </div>
+          <label class="field" style="margin-top:8px;">
+            <span>ROOM CODE</span>
+            <input id="mp-code" maxlength="8" placeholder="ABCDE" autocomplete="off" spellcheck="false" style="text-transform:uppercase;" />
+          </label>
+          <button id="btn-join-room" class="mc-btn" style="width:100%;">Join Room</button>
+          <p id="mp-status" class="small-note" style="min-height:1.2em;margin-top:8px;"></p>
+</section>
 
         <section class="panel controls-panel">
           <h2>How to Play</h2>
@@ -116,6 +136,11 @@
     </div>
 
     <div id="look-hint">Click to play</div>
+
+    <div id="mp-hud" class="hidden" style="position:absolute;top:10px;left:10px;z-index:20;background:rgba(0,0,0,.35);padding:8px 10px;border-radius:8px;font:12px/1.4 monospace;color:#fff;max-width:280px;">
+      <div id="mp-room-line">Room: <b id="mp-room-code">-----</b> <span id="mp-player-count" style="opacity:.85"></span></div>
+      <div id="mp-chat-log" style="max-height:110px;overflow:auto;margin-top:6px;white-space:pre-wrap;"></div>
+    </div>
 
     <div id="vitals">
       <div class="vitals-left">

@@ -19,6 +19,7 @@ export class Interaction {
     this.ui = opts.ui;
     this.audio = opts.audio;
     this.particles = opts.particles;
+    this.onBlockChange = opts.onBlockChange || null;
 
     this.target = null;
     this.mining = null;
@@ -135,6 +136,7 @@ export class Interaction {
     const def = blockDef(id);
 
     this.world.setBlock(hit.x, hit.y, hit.z, B.AIR);
+    this.onBlockChange?.(hit.x, hit.y, hit.z, B.AIR);
     this.audio.breakBlock(def);
     this.particles.spawn(hit.x + 0.5, hit.y + 0.5, hit.z + 0.5, def.color, 12);
 
@@ -150,6 +152,7 @@ export class Interaction {
     if (above && renderType(above) === 'cross') {
       const aboveDef = blockDef(above);
       this.world.setBlock(hit.x, hit.y + 1, hit.z, B.AIR);
+      this.onBlockChange?.(hit.x, hit.y + 1, hit.z, B.AIR);
       this.particles.spawn(hit.x + 0.5, hit.y + 1.5, hit.z + 0.5, aboveDef.color, 5);
       if (this.player.mode === 'survival' && aboveDef.drop !== null) {
         this.giveItem(aboveDef.drop, 1);
@@ -160,6 +163,7 @@ export class Interaction {
     let cy = hit.y + 1;
     while (this.world.getBlock(hit.x, cy, hit.z) === B.CACTUS) {
       this.world.setBlock(hit.x, cy, hit.z, B.AIR);
+      this.onBlockChange?.(hit.x, cy, hit.z, B.AIR);
       this.particles.spawn(hit.x + 0.5, cy + 0.5, hit.z + 0.5, blockDef(B.CACTUS).color, 8);
       if (this.player.mode === 'survival') this.giveItem(B.CACTUS, 1);
       cy++;
@@ -231,6 +235,7 @@ export class Interaction {
     }
 
     this.world.setBlock(px, py, pz, item.id);
+    this.onBlockChange?.(px, py, pz, item.id);
     this.audio.placeBlock(def);
   }
 

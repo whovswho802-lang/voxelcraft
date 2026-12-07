@@ -132,3 +132,23 @@ This build includes PWA support (`manifest.webmanifest`, icons, `sw.js`) so it c
 - Play Store publishing requires your own Google Play Developer account and cannot be done from this repo alone.
 - If you wrap the site as a Trusted Web Activity, keep the hosted URL live and configure Digital Asset Links.
 - For a fully offline packaged app, use Capacitor and bundle the `./` static files.
+
+## Multiplayer (rooms)
+
+The server now supports multiplayer rooms (WebSocket) with room codes.
+
+### Run locally
+```bash
+npm install
+npm start
+# open http://127.0.0.1:8080
+```
+
+### Play
+1. Enter your name.
+2. Click **Host Room** to create a room (you get a code).
+3. Share the code; others enter it and click **Join Room**.
+4. Host/join uses the Server field (default: local server). For a public server, use `wss://your-server`.
+
+### Hosting online (needed for multiplayer outside your network)
+GitHub Pages hosts only the static client. For real-time multiplayer you must run `server.mjs` on a Node/WebSocket host (Render/Railway/Fly.io/Koyeb/VPS). Set `HOST=0.0.0.0` and `PORT` as provided by the platform.
